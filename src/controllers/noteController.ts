@@ -3,6 +3,9 @@ import Note from '../models/Note';
 import { CreateNoteDto, UpdateNoteDto } from '../types/note.types';
 import { TypedRequestBody, TypedRequestParams } from '../types/express.types';
 import { AppError } from '../utils/AppError';
+import { hasAuthenticatedUser } from '../guards/authGuard';
+import { AuthenticatedRequest } from '../types/request.types';
+
 
 export const getAllNote = async (
     req: Request,
@@ -10,7 +13,9 @@ export const getAllNote = async (
     next: NextFunction
 ) => {
     try {
-        const notes = await Note.find();
+        const notes = await Note.find({
+            user: req.user.id,
+        });
 
         res.status(200).json(notes);
     } catch (error) {
@@ -24,7 +29,10 @@ export const getNoteById = async (
     next: NextFunction
 ) => {
     try {
-        const note = await Note.findById(req.params.id);
+        const note = await Note.findOne({
+          _id: req.params.id,
+          user: req.user.id,
+        });
 
         if (!note) {
             return next(new AppError("Note not found", 404));
@@ -37,22 +45,24 @@ export const getNoteById = async (
 };
 
 export const createNote = async (
-    req: Request,
+    req: AuthenticatedRequest,
     res: Response,
     next: NextFunction
 ) => {
-    try {
-        const { title, content, category } = req.body;
+    if (!hasAuthenticatedUser(req)) {
+    return res.status(401).json({
+      message: "Unauthorized",
+    });
+  }
 
-        const note = await Note.create({ 
-            title, 
-            content,
-        });
+  const note = await Note.create({
+    title: req.body.title,
+    content: req.body.content,
+    category: req.body.category,
+    user: req.user.id,
+  });
 
-        res.status(201).json(note);
-    } catch (error) {
-        next(error);
-    }
+  return res.status(201).json(note);
 };
 
 export const deleteNote = async (
@@ -61,7 +71,10 @@ export const deleteNote = async (
     next: NextFunction
 ) => {
     try{
-    const note = await Note.findByIdAndDelete(req.params.id);
+    const note = await Note.findByIdAndDelete({
+        _id: req.params.id,
+        user: req.user.id,
+    });
 
     if (!note) {
         return next(new AppError("Note not found", 404));
@@ -83,11 +96,13 @@ export const updateNote = async (
 ) => {
   try {
     const note = await Note.findByIdAndUpdate(
-      req.params.id,
+      {
+        _id: req.params.id,
+        user: req.user.id,
+      },
       req.body,
       {
         new: true,
-        runValidators: true,
       }
     ).populate("category");
 
@@ -113,6 +128,7 @@ export const getNotesByCategory = async (
   try {
     const notes = await Note.find({
       category: req.params.categoryId,
+      user: req.user.id,
     }).populate("category");
 
     res.status(200).json(notes);
